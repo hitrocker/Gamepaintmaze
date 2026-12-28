@@ -3,8 +3,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
           xmlns:tools="http://schemas.android.com/tools"
           package="com.hitrocker.paintmaze.config">
-  <!-- Analytics is used for gameplay insight only, never advertising. -->
-  <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+  <!-- Analytics is used for gameplay insight only, never advertising. The
+       AD_ID permission itself is removed in LauncherManifest.xml. -->
   <application>
     <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
     <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
