@@ -10,6 +10,7 @@ dependencies {
     implementation 'androidx.credentials:credentials-play-services-auth:1.7.0-alpha02' // Assets/Editor/GoogleCredentialDependencies.xml:4
     implementation 'com.google.android.gms:play-services-base:18.10.0' // Assets/Firebase/Editor/AppDependencies.xml:20
     implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1' // Assets/Editor/GoogleCredentialDependencies.xml:5
+    implementation 'com.google.android.play:review:2.0.2' // Assets/Editor/PlayReviewDependencies.xml:3
     implementation 'com.google.firebase:firebase-analytics:23.2.0' // Assets/Firebase/Editor/FirestoreDependencies.xml:18
     implementation 'com.google.firebase:firebase-analytics-unity:13.13.0' // Assets/Firebase/Editor/AnalyticsDependencies.xml:21
     implementation 'com.google.firebase:firebase-app-unity:13.13.0' // Assets/Firebase/Editor/AppDependencies.xml:25

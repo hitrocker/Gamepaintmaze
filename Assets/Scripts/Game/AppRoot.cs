@@ -68,6 +68,7 @@ namespace PaintMaze.Game
         private ProgressSyncService _progressSyncService;
         private AccountDeletionService _accountDeletionService;
         private EconomySyncService _economySyncService;
+        private ReviewPromptService _reviewPrompt;
         private CosmeticService _cosmeticService;
         private HintService _hintService;
         private HintPurchaseDialog _hintPurchaseDialog;
@@ -113,6 +114,7 @@ namespace PaintMaze.Game
 
             var audio = gameObject.AddComponent<AudioService>();
             audio.Init();
+            _reviewPrompt = gameObject.AddComponent<ReviewPromptService>();
 
             var firebase = gameObject.AddComponent<FirebaseService>();
             _authService = gameObject.AddComponent<AuthService>();
@@ -872,6 +874,7 @@ namespace PaintMaze.Game
             PrefetchLevel(_currentDifficulty, LevelLabel.NextLevel(_currentIndex));
             _completeRoot.SetActive(true);
             _complete.Show(_currentDifficulty, _currentIndex, campaignCoins);
+            _reviewPrompt?.MaybeRequestReview();
         }
 
         private void OnNext()

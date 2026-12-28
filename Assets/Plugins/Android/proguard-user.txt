@@ -11,3 +11,6 @@
 -if class androidx.credentials.CredentialManager
 -keep class androidx.credentials.playservices.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# In-app review bridge, called from C# by name.
+-keep class com.hitrocker.paintmaze.review.** { *; }
