@@ -23,7 +23,7 @@ namespace PaintMaze.Services
 
             int amount = CoinEconomy.Campaign(difficulty);
             if (amount <= 0) return 0;
-            SaveService.AddCoins(amount);
+            SaveService.AddCoins(amount, CoinLedger.KindCampaign);
             return amount;
         }
 
@@ -37,7 +37,7 @@ namespace PaintMaze.Services
 
             SaveService.MarkDailyBaseGranted(dayId);
             int amount = CoinEconomy.DailyBase;
-            SaveService.AddCoins(amount);
+            SaveService.AddCoins(amount, CoinLedger.KindDailyBase);
             return amount;
         }
 
@@ -54,7 +54,7 @@ namespace PaintMaze.Services
             SaveService.MarkDailyPodiumGranted(dayId);
             int amount = CoinEconomy.Podium(rank);
             if (amount > 0)
-                SaveService.AddCoins(amount);
+                SaveService.AddCoins(amount, CoinLedger.KindPodium);
             return amount;
         }
     }

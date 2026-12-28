@@ -43,7 +43,7 @@ namespace PaintMaze.Services
 
         public bool TryPurchaseHint()
         {
-            if (!SaveService.TrySpendCoins(CoinEconomy.HintCost))
+            if (!SaveService.TrySpendCoins(CoinEconomy.HintCost, CoinLedger.KindHint))
                 return false;
             _economySync?.PushLocal();
             return true;

@@ -10,11 +10,16 @@ using UnityEngine;
 namespace PaintMaze.Services
 {
     /// <summary>
-    /// Syncs cosmetic economy state to Firestore <c>users/{uid}</c>.
+    /// Syncs cosmetic economy state to Firestore <c>users/{uid}</c>. Coins sync
+    /// as an append-only event ledger in <c>users/{uid}/coinEvents</c>; the
+    /// <c>coins</c> field on the user document is only a cache for older app
+    /// versions and the one-time opening balance.
     /// </summary>
     public sealed class EconomySyncService : MonoBehaviour
     {
         private const string CollectionName = "users";
+        private const string CoinEventsName = "coinEvents";
+        private const int DeleteBatchSize = 400;
 
         public event Action EconomyApplied;
 
@@ -25,6 +30,7 @@ namespace PaintMaze.Services
         private bool _pushQueued;
         private bool _loadsDeferred;
         private string _pendingUserId;
+        private readonly HashSet<string> _uploadedThisSession = new(StringComparer.Ordinal);
 
         public bool IsReady => _db != null && _auth?.CurrentUser != null;
         public bool IsSuspended { get; private set; }
@@ -81,27 +87,89 @@ namespace PaintMaze.Services
             int generation = ++_generation;
             DocumentReference reference = UserReference(uid);
             reference.GetSnapshotAsync(Source.Server)
-                .ContinueWithOnMainThread(task =>
+                .ContinueWithOnMainThread(docTask =>
                 {
                     if (generation != _generation || IsSuspended || _loadsDeferred) return;
                     if (_auth.CurrentUser?.UserId != uid) return;
 
-                    if (task.IsCanceled || task.IsFaulted)
+                    if (docTask.IsCanceled || docTask.IsFaulted)
                     {
                         Debug.LogWarning(
                             "[Economy] Load deferred: " +
-                            task.Exception?.GetBaseException().Message);
+                            docTask.Exception?.GetBaseException().Message);
                         return;
                     }
 
-                    EconomySnapshot remote = FromDocument(task.Result);
-                    SaveService.SetProgressOwner(uid);
-                    EconomySnapshot local = SaveService.CaptureEconomyForOwner(uid);
-                    EconomySnapshot merged = EconomySnapshot.MergeMax(local, remote);
-                    SaveService.ApplyEconomy(uid, merged, mergeWithExisting: false);
-                    EconomyApplied?.Invoke();
-                    PushLocal(uid);
+                    CoinLedger before = SaveService.LoadLedger(uid);
+                    CoinEventsQuery(uid, before.QueryFromMs)
+                        .GetSnapshotAsync(Source.Server)
+                        .ContinueWithOnMainThread(eventsTask =>
+                        {
+                            if (generation != _generation || IsSuspended || _loadsDeferred) return;
+                            if (_auth.CurrentUser?.UserId != uid) return;
+
+                            if (eventsTask.IsCanceled || eventsTask.IsFaulted)
+                            {
+                                Debug.LogWarning(
+                                    "[Economy] Coin events load deferred: " +
+                                    eventsTask.Exception?.GetBaseException().Message);
+                                return;
+                            }
+
+                            ApplyRemote(uid, docTask.Result, eventsTask.Result);
+                        });
                 });
+        }
+
+        private void ApplyRemote(string uid, DocumentSnapshot doc, QuerySnapshot events)
+        {
+            SaveService.SetProgressOwner(uid);
+            EconomySnapshot remote = FromDocument(doc);
+
+            CoinLedger ledger = SaveService.LoadLedger(uid);
+            ledger.ApplyRemote(events.Documents.Select(FromEventDocument));
+            // Before the ledger existed the balance lived on the user document;
+            // it seeds the opening only until the cloud has an opening event.
+            if (remote != null) ledger.OfferOpening(remote.Coins);
+            SaveService.SaveLedger(uid, ledger);
+
+            EconomySnapshot local = SaveService.CaptureEconomyForOwner(uid);
+            EconomySnapshot merged = EconomySnapshot.MergeMax(local, remote);
+            // Coins are owned by the ledger; only skins and hints merge here.
+            merged.Coins = local.Coins;
+            SaveService.ApplyEconomy(uid, merged, mergeWithExisting: false);
+            EconomyApplied?.Invoke();
+            UploadPendingEvents(uid, includeOpening: true);
+            PushLocal(uid);
+        }
+
+        private void UploadPendingEvents(string uid, bool includeOpening)
+        {
+            if (_db == null || string.IsNullOrEmpty(uid)) return;
+            CoinLedger ledger = SaveService.LoadLedger(uid);
+            foreach (CoinLedgerEvent e in ledger.Uploadable(includeOpening).ToList())
+            {
+                string key = uid + "/" + e.id;
+                if (_uploadedThisSession.Contains(key)) continue;
+                _uploadedThisSession.Add(key);
+                var data = new Dictionary<string, object>
+                {
+                    ["amount"] = e.amount,
+                    ["kind"] = e.kind,
+                    ["createdAt"] = FieldValue.ServerTimestamp
+                };
+                CoinEvents(uid).Document(e.id).SetAsync(data)
+                    .ContinueWithOnMainThread(task =>
+                    {
+                        if (!task.IsCanceled && !task.IsFaulted) return;
+                        // A rejected create usually means the event already
+                        // exists; the next load confirms it. Otherwise retry then.
+                        _uploadedThisSession.Remove(key);
+                        Debug.LogWarning(
+                            "[Economy] Coin event upload deferred: " +
+                            task.Exception?.GetBaseException().Message);
+                    });
+            }
         }
 
         public void PushLocal(string userId = null)
@@ -118,6 +186,7 @@ namespace PaintMaze.Services
                 return;
             }
 
+            UploadPendingEvents(uid, includeOpening: false);
             EconomySnapshot economy = SaveService.CaptureEconomyForOwner(uid);
             string hintDayId = SaveService.NormalizeDayId(economy.DailyHintDayId);
             if (string.IsNullOrEmpty(hintDayId))
@@ -153,18 +222,50 @@ namespace PaintMaze.Services
                 return;
             }
 
+            const string failure =
+                "Could not remove cloud economy. Check your connection and try again.";
             UserReference(uid).DeleteAsync()
                 .ContinueWithOnMainThread(task =>
                 {
                     if (task.IsCanceled || task.IsFaulted)
                     {
-                        callback?.Invoke(
-                            false,
-                            "Could not remove cloud economy. Check your connection and try again.");
+                        callback?.Invoke(false, failure);
                         return;
                     }
 
-                    callback?.Invoke(true, null);
+                    DeleteCoinEvents(uid, ok => callback?.Invoke(ok, ok ? null : failure));
+                });
+        }
+
+        private void DeleteCoinEvents(string uid, Action<bool> done)
+        {
+            CoinEvents(uid).Limit(DeleteBatchSize).GetSnapshotAsync(Source.Server)
+                .ContinueWithOnMainThread(task =>
+                {
+                    if (task.IsCanceled || task.IsFaulted)
+                    {
+                        done(false);
+                        return;
+                    }
+
+                    List<DocumentSnapshot> docs = task.Result.Documents.ToList();
+                    if (docs.Count == 0)
+                    {
+                        done(true);
+                        return;
+                    }
+
+                    WriteBatch batch = _db.StartBatch();
+                    foreach (DocumentSnapshot doc in docs) batch.Delete(doc.Reference);
+                    batch.CommitAsync().ContinueWithOnMainThread(commit =>
+                    {
+                        if (commit.IsCanceled || commit.IsFaulted)
+                        {
+                            done(false);
+                            return;
+                        }
+                        DeleteCoinEvents(uid, done);
+                    });
                 });
         }
 
@@ -203,6 +304,41 @@ namespace PaintMaze.Services
 
         private DocumentReference UserReference(string uid) =>
             _db.Collection(CollectionName).Document(uid);
+
+        private CollectionReference CoinEvents(string uid) =>
+            UserReference(uid).Collection(CoinEventsName);
+
+        private Query CoinEventsQuery(string uid, long fromMs)
+        {
+            Query query = CoinEvents(uid);
+            if (fromMs > 0)
+                query = query.WhereGreaterThanOrEqualTo(
+                    "createdAt",
+                    Timestamp.FromDateTime(
+                        DateTimeOffset.FromUnixTimeMilliseconds(fromMs).UtcDateTime));
+            return query.OrderBy("createdAt");
+        }
+
+        private static CoinLedgerEvent FromEventDocument(DocumentSnapshot doc)
+        {
+            if (doc == null || !doc.Exists) return null;
+            int amount = 0;
+            if (doc.TryGetValue("amount", out long amountLong))
+                amount = (int)Math.Max(int.MinValue, Math.Min(int.MaxValue, amountLong));
+            string kind = doc.TryGetValue("kind", out string rawKind) ? rawKind : string.Empty;
+            long createdAtMs = 0;
+            if (doc.TryGetValue("createdAt", out Timestamp createdAt))
+                createdAtMs = new DateTimeOffset(
+                    DateTime.SpecifyKind(createdAt.ToDateTime(), DateTimeKind.Utc))
+                    .ToUnixTimeMilliseconds();
+            return new CoinLedgerEvent
+            {
+                id = doc.Id,
+                amount = amount,
+                kind = kind,
+                createdAtMs = createdAtMs
+            };
+        }
 
         private static EconomySnapshot FromDocument(DocumentSnapshot snapshot)
         {

@@ -31,7 +31,7 @@ namespace PaintMaze.Services
                 return CosmeticPurchaseResult.UnknownSkin;
             if (SaveService.OwnsSkin(skin.Id))
                 return CosmeticPurchaseResult.AlreadyOwned;
-            if (!SaveService.TrySpendCoins(skin.Price))
+            if (!SaveService.TrySpendCoins(skin.Price, CoinLedger.KindSkin))
                 return CosmeticPurchaseResult.InsufficientCoins;
 
             SaveService.GrantSkin(skin.Id);

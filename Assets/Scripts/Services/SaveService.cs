@@ -150,6 +150,8 @@ namespace PaintMaze.Services
         private static string KeyCoins() => KeyCoinsFor(_progressOwner);
         private static string KeyCoinsFor(string owner) =>
             string.IsNullOrEmpty(owner) ? LegacyKeyCoins : "pm_user_" + owner + "_coins";
+        private static string KeyCoinLedgerFor(string owner) =>
+            "pm_user_" + owner + "_coin_ledger";
         private static string KeyOwnedSkins() => KeyOwnedSkinsFor(_progressOwner);
         private static string KeyOwnedSkinsFor(string owner) =>
             string.IsNullOrEmpty(owner)
@@ -274,7 +276,7 @@ namespace PaintMaze.Services
             int legacyCoins = Mathf.Clamp(
                 PlayerPrefs.GetInt(LegacyKeyCoins, 0), 0, MaxCoins);
             if (legacyCoins > Coins)
-                PlayerPrefs.SetInt(KeyCoins(), legacyCoins);
+                RaiseCoinsTo(legacyCoins);
 
             string legacyOwned = PlayerPrefs.GetString(LegacyKeyOwnedSkins, string.Empty);
             if (!string.IsNullOrWhiteSpace(legacyOwned))
@@ -440,36 +442,119 @@ namespace PaintMaze.Services
             PlayerPrefs.Save();
         }
 
+        /// <summary>
+        /// Coin balance. For a signed-in owner it is the sum of that owner's
+        /// <see cref="CoinLedger"/> events; without an owner it is a plain local
+        /// value. Setting it directly records a local-only adjustment (debug and
+        /// tests); gameplay uses <see cref="AddCoins"/> and
+        /// <see cref="TrySpendCoins"/>.
+        /// </summary>
         public static int Coins
         {
             get
             {
                 EnsureMigrated();
-                return Mathf.Clamp(PlayerPrefs.GetInt(KeyCoins(), 0), 0, MaxCoins);
+                if (string.IsNullOrEmpty(_progressOwner))
+                    return Mathf.Clamp(PlayerPrefs.GetInt(KeyCoins(), 0), 0, MaxCoins);
+                return LoadLedger(_progressOwner).Balance;
             }
             set
             {
                 EnsureMigrated();
-                PlayerPrefs.SetInt(KeyCoins(), Mathf.Clamp(value, 0, MaxCoins));
-                PlayerPrefs.Save();
+                int target = Mathf.Clamp(value, 0, MaxCoins);
+                if (string.IsNullOrEmpty(_progressOwner))
+                {
+                    PlayerPrefs.SetInt(KeyCoins(), target);
+                    PlayerPrefs.Save();
+                    return;
+                }
+
+                CoinLedger ledger = LoadLedger(_progressOwner);
+                ledger.Record(target - ledger.Balance, CoinLedger.KindAdjust);
+                SaveLedger(_progressOwner, ledger);
             }
         }
 
-        public static int AddCoins(int amount)
+        public static int AddCoins(int amount, string kind = CoinLedger.KindCampaign)
         {
             if (amount <= 0) return Coins;
-            long next = (long)Coins + amount;
-            Coins = next > MaxCoins ? MaxCoins : (int)next;
-            return Coins;
+            if (string.IsNullOrEmpty(_progressOwner))
+            {
+                long next = (long)Coins + amount;
+                Coins = next > MaxCoins ? MaxCoins : (int)next;
+                return Coins;
+            }
+
+            CoinLedger ledger = LoadLedger(_progressOwner);
+            int room = MaxCoins - ledger.Balance;
+            if (room <= 0) return ledger.Balance;
+            ledger.Record(Math.Min(amount, room), kind);
+            SaveLedger(_progressOwner, ledger);
+            return ledger.Balance;
         }
 
-        public static bool TrySpendCoins(int amount)
+        public static bool TrySpendCoins(int amount, string kind = CoinLedger.KindSkin)
         {
             if (amount <= 0) return true;
-            int balance = Coins;
-            if (balance < amount) return false;
-            Coins = balance - amount;
+            if (string.IsNullOrEmpty(_progressOwner))
+            {
+                int balance = Coins;
+                if (balance < amount) return false;
+                Coins = balance - amount;
+                return true;
+            }
+
+            CoinLedger ledger = LoadLedger(_progressOwner);
+            if (ledger.Balance < amount) return false;
+            ledger.Record(-amount, kind);
+            SaveLedger(_progressOwner, ledger);
             return true;
+        }
+
+        /// <summary>
+        /// Raises the active owner's balance to at least <paramref name="target"/>
+        /// (max-merge of a carried or legacy balance) without ever lowering it.
+        /// </summary>
+        private static void RaiseCoinsTo(int target)
+        {
+            if (string.IsNullOrEmpty(_progressOwner))
+            {
+                if (target > Coins) Coins = target;
+                return;
+            }
+
+            CoinLedger ledger = LoadLedger(_progressOwner);
+            ledger.RaiseBalanceTo(target);
+            SaveLedger(_progressOwner, ledger);
+        }
+
+        /// <summary>
+        /// Returns the owner's ledger, creating it on first use with an opening
+        /// event equal to the pre-ledger stored balance.
+        /// </summary>
+        public static CoinLedger LoadLedger(string userId)
+        {
+            EnsureMigrated();
+            string owner = string.IsNullOrWhiteSpace(userId) ? null : userId.Trim();
+            if (string.IsNullOrEmpty(owner)) return null;
+            CoinLedger ledger = CoinLedger.Parse(
+                PlayerPrefs.GetString(KeyCoinLedgerFor(owner), string.Empty));
+            if (ledger != null) return ledger;
+            int previous = Mathf.Clamp(
+                PlayerPrefs.GetInt(KeyCoinsFor(owner), 0), 0, MaxCoins);
+            ledger = CoinLedger.CreateWithOpening(previous);
+            SaveLedger(owner, ledger);
+            return ledger;
+        }
+
+        public static void SaveLedger(string userId, CoinLedger ledger)
+        {
+            if (ledger == null || string.IsNullOrWhiteSpace(userId)) return;
+            string owner = userId.Trim();
+            PlayerPrefs.SetString(KeyCoinLedgerFor(owner), ledger.Serialize());
+            // Cached for older app versions and diagnostics; never read as truth.
+            PlayerPrefs.SetInt(KeyCoinsFor(owner), ledger.Balance);
+            PlayerPrefs.Save();
         }
 
         public static IReadOnlyList<string> OwnedSkinIds
@@ -622,7 +707,10 @@ namespace PaintMaze.Services
             EconomySnapshot applied = mergeWithExisting
                 ? EconomySnapshot.MergeMax(CaptureEconomy(), snapshot)
                 : NormalizeEconomy(snapshot);
-            Coins = applied.Coins;
+            if (string.IsNullOrEmpty(owner))
+                Coins = applied.Coins;
+            else
+                RaiseCoinsTo(applied.Coins);
             WriteOwnedSkinIds(applied.OwnedSkinIds);
             EquippedSkinId = applied.EquippedSkinId;
             if (string.IsNullOrEmpty(applied.DailyHintDayId))
@@ -652,6 +740,7 @@ namespace PaintMaze.Services
                 PlayerPrefs.DeleteKey(KeyUnlockedFor(owner, difficulty));
             PlayerPrefs.DeleteKey(KeyUnlockedFor(owner, Difficulty.UltraHard));
             PlayerPrefs.DeleteKey(KeyCoinsFor(owner));
+            PlayerPrefs.DeleteKey(KeyCoinLedgerFor(owner));
             PlayerPrefs.DeleteKey(KeyOwnedSkinsFor(owner));
             PlayerPrefs.DeleteKey(KeyEquippedSkinFor(owner));
             PlayerPrefs.DeleteKey(KeyDailyHintDayFor(owner));
@@ -684,6 +773,8 @@ namespace PaintMaze.Services
             PlayerPrefs.DeleteKey(KeyUnlocked(Difficulty.UltraHard));
             PlayerPrefs.DeleteKey(LegacyKeyUnlocked(Difficulty.UltraHard));
             PlayerPrefs.DeleteKey(KeyCoins());
+            if (!string.IsNullOrEmpty(_progressOwner))
+                PlayerPrefs.DeleteKey(KeyCoinLedgerFor(_progressOwner));
             PlayerPrefs.DeleteKey(KeyOwnedSkins());
             PlayerPrefs.DeleteKey(KeyEquippedSkin());
             PlayerPrefs.DeleteKey(KeyDailyHintDay());
