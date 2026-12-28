@@ -259,4 +259,131 @@ describe("Paint Maze Firestore owner deletion", () => {
       updatedAt: serverTimestamp(),
     }));
   });
+
+  function leaderboardEntry(level) {
+    return {
+      highestLevel: level,
+      displayName: "Maze Player",
+      reachedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+  }
+
+  it("caps a new leaderboard entry at level 50", async () => {
+    const db = testEnv.authenticatedContext("owner-user").firestore();
+    const entry = doc(db, "leaderboards/easy/entries/owner-user");
+    await assertFails(setDoc(entry, leaderboardEntry(51)));
+    await assertFails(setDoc(entry, leaderboardEntry(2000000000)));
+    await assertSucceeds(setDoc(entry, leaderboardEntry(50)));
+  });
+
+  it("allows a leaderboard level to rise by at most 50 per write", async () => {
+    const path = "leaderboards/hard/entries/owner-user";
+    await seed(path); // highestLevel 8
+    const db = testEnv.authenticatedContext("owner-user").firestore();
+    const entry = doc(db, path);
+    await assertFails(setDoc(entry, leaderboardEntry(59)));
+    await assertSucceeds(setDoc(entry, leaderboardEntry(58)));
+    await assertSucceeds(setDoc(entry, leaderboardEntry(108)));
+    await assertFails(setDoc(entry, leaderboardEntry(100)));
+  });
+
+  it("rejects daily scores faster than 2 seconds", async () => {
+    const db = testEnv.authenticatedContext("owner-user").firestore();
+    const entry = doc(db, "dailyScores/20260724_owner-user");
+    const score = (elapsedMs) => ({
+      dayId: "20260724",
+      userId: "owner-user",
+      elapsedMs,
+      moveCount: 22,
+      displayName: "Maze Player",
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(setDoc(entry, score(1)));
+    await assertFails(setDoc(entry, score(1999)));
+    await assertSucceeds(setDoc(entry, score(2000)));
+    await assertFails(setDoc(entry, score(1500)));
+  });
+
+  describe("coin ledger", () => {
+    const eventId = "0123456789abcdef0123456789abcdef";
+    const otherId = "fedcba9876543210fedcba9876543210";
+    const event = (amount, kind) => ({
+      amount,
+      kind,
+      createdAt: serverTimestamp(),
+    });
+    const ownerDb = () => testEnv.authenticatedContext("owner-user").firestore();
+    const eventDoc = (db, id, uid = "owner-user") =>
+      doc(db, `users/${uid}/coinEvents/${id}`);
+
+    it("accepts earns up to 50 and rejects larger or unknown kinds", async () => {
+      const db = ownerDb();
+      await assertSucceeds(setDoc(eventDoc(db, eventId), event(50, "podium")));
+      await assertSucceeds(setDoc(eventDoc(db, otherId), event(5, "campaign")));
+      const third = "1111111111111111aaaaaaaaaaaaaaaa";
+      await assertFails(setDoc(eventDoc(db, third), event(51, "podium")));
+      await assertFails(setDoc(eventDoc(db, third), event(0, "campaign")));
+      await assertFails(setDoc(eventDoc(db, third), event(10, "adjust")));
+      await assertFails(setDoc(eventDoc(db, third), event(10, "skin")));
+      await assertFails(setDoc(eventDoc(db, third), event(10.5, "campaign")));
+    });
+
+    it("accepts spends down to -500 only for hint and skin", async () => {
+      const db = ownerDb();
+      await assertSucceeds(setDoc(eventDoc(db, eventId), event(-500, "skin")));
+      await assertSucceeds(setDoc(eventDoc(db, otherId), event(-50, "hint")));
+      const third = "2222222222222222bbbbbbbbbbbbbbbb";
+      await assertFails(setDoc(eventDoc(db, third), event(-501, "skin")));
+      await assertFails(setDoc(eventDoc(db, third), event(-10, "campaign")));
+    });
+
+    it("allows exactly one opening event", async () => {
+      const db = ownerDb();
+      await assertFails(setDoc(eventDoc(db, "opening"), event(-1, "opening")));
+      await assertFails(setDoc(eventDoc(db, "opening"), event(10, "campaign")));
+      await assertSucceeds(setDoc(eventDoc(db, "opening"), event(1234, "opening")));
+      await assertFails(setDoc(eventDoc(db, "opening"), event(99999, "opening")));
+    });
+
+    it("makes events append-only", async () => {
+      const db = ownerDb();
+      const ref = eventDoc(db, eventId);
+      await assertSucceeds(setDoc(ref, event(-500, "skin")));
+      await assertFails(setDoc(ref, event(-1, "skin")));
+      await assertFails(updateDoc(ref, { amount: -1 }));
+    });
+
+    it("rejects bad ids, extra fields and client timestamps", async () => {
+      const db = ownerDb();
+      await assertFails(setDoc(eventDoc(db, "not-a-guid"), event(5, "campaign")));
+      await assertFails(setDoc(eventDoc(db, eventId), {
+        ...event(5, "campaign"),
+        extra: true,
+      }));
+      await assertFails(setDoc(eventDoc(db, eventId), {
+        amount: 5,
+        kind: "campaign",
+        createdAt: new Date(0),
+      }));
+    });
+
+    it("limits reads, writes and deletes to the owner", async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(eventDoc(context.firestore(), eventId), {
+          amount: 5,
+          kind: "campaign",
+          createdAt: new Date(),
+        });
+      });
+      const other = testEnv.authenticatedContext("different-user").firestore();
+      await assertFails(getDoc(eventDoc(other, eventId)));
+      await assertFails(setDoc(eventDoc(other, otherId), event(5, "campaign")));
+      await assertFails(deleteDoc(eventDoc(other, eventId)));
+      const owner = ownerDb();
+      await assertSucceeds(getDoc(eventDoc(owner, eventId)));
+      await assertSucceeds(deleteDoc(eventDoc(owner, eventId)));
+    });
+  });
 });

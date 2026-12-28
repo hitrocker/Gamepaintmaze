@@ -18,6 +18,12 @@ service cloud.firestore {
       return level is int && level >= 1 && level <= 2000000000;
     }
 
+    // Largest rise in highestLevel per write; a new entry starts at most here.
+    // Keep in step with LeaderboardService.MaxLevelStepPerWrite.
+    function maxLevelStep() {
+      return 50;
+    }
+
     function validName(name) {
       return name is string
         && name.size() >= 3
@@ -49,7 +55,7 @@ service cloud.firestore {
     function validDailyScore() {
       return validDayId(request.resource.data.dayId)
         && request.resource.data.elapsedMs is int
-        && request.resource.data.elapsedMs >= 1
+        && request.resource.data.elapsedMs >= 2000
         && request.resource.data.elapsedMs <= 86400000
         && request.resource.data.moveCount is int
         && request.resource.data.moveCount >= 1
@@ -87,6 +93,7 @@ service cloud.firestore {
         && playableBoard(boardId)
         && validShape()
         && validLevel(request.resource.data.highestLevel)
+        && request.resource.data.highestLevel <= maxLevelStep()
         && validName(request.resource.data.displayName)
         && request.resource.data.reachedAt == request.time
         && request.resource.data.updatedAt == request.time;
@@ -99,6 +106,8 @@ service cloud.firestore {
           (
             validLevel(request.resource.data.highestLevel)
             && request.resource.data.highestLevel > resource.data.highestLevel
+            && request.resource.data.highestLevel
+                 <= resource.data.highestLevel + maxLevelStep()
             && request.resource.data.reachedAt == request.time
             && request.resource.data.updatedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
@@ -161,6 +170,46 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
 
       allow delete: if owns(userId);
+
+      // Append-only coin ledger. The balance is the sum of all events, so a
+      // spend can never be undone by a sync. Earn events are capped per event;
+      // the one-time opening carries the pre-ledger balance. Events cannot be
+      // edited; owners may delete them only as part of account deletion.
+      match /coinEvents/{eventId} {
+        allow read: if owns(userId);
+
+        allow create: if owns(userId)
+          && request.resource.data.keys().hasAll(['amount', 'kind', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['amount', 'kind', 'createdAt'])
+          && request.resource.data.amount is int
+          && request.resource.data.kind is string
+          && request.resource.data.createdAt == request.time
+          && (
+            (
+              eventId == 'opening'
+              && request.resource.data.kind == 'opening'
+              && request.resource.data.amount >= 0
+              && request.resource.data.amount <= 100000000
+            )
+            ||
+            (
+              eventId.matches('^[0-9a-f]{32}$')
+              && request.resource.data.kind in
+                   ['campaign', 'dailyBase', 'podium', 'carry']
+              && request.resource.data.amount >= 1
+              && request.resource.data.amount <= 50
+            )
+            ||
+            (
+              eventId.matches('^[0-9a-f]{32}$')
+              && request.resource.data.kind in ['hint', 'skin']
+              && request.resource.data.amount <= -1
+              && request.resource.data.amount >= -500
+            )
+          );
+
+        allow delete: if owns(userId);
+      }
     }
   }
 }

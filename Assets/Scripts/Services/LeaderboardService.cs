@@ -244,6 +244,15 @@ namespace PaintMaze.Services
             return "Guest " + suffix;
         }
 
+        /// <summary>
+        /// Largest rise in <c>highestLevel</c> the Firestore rules accept in one
+        /// write (a new entry may start at most this high).
+        /// </summary>
+        public const int MaxLevelStepPerWrite = 50;
+
+        public static int NextWriteLevel(int remoteLevel, int completedLevel) =>
+            Math.Min(completedLevel, Math.Max(0, remoteLevel) + MaxLevelStepPerWrite);
+
         public static bool ShouldRaise(int remoteLevel, int completedLevel) =>
             completedLevel > remoteLevel;
 
@@ -316,23 +325,32 @@ namespace PaintMaze.Services
                                   snapshot.TryGetValue("highestLevel", out long stored)
                     ? (int)Math.Min(stored, int.MaxValue)
                     : 0;
-                if (!ShouldRaise(remoteLevel, completedLevel)) return false;
+                if (!ShouldRaise(remoteLevel, completedLevel)) return completedLevel;
 
+                int written = NextWriteLevel(remoteLevel, completedLevel);
                 var data = new Dictionary<string, object>
                 {
-                    ["highestLevel"] = completedLevel,
+                    ["highestLevel"] = written,
                     ["displayName"] = displayName,
                     ["reachedAt"] = FieldValue.ServerTimestamp,
                     ["updatedAt"] = FieldValue.ServerTimestamp
                 };
                 transaction.Set(entry, data, SetOptions.MergeAll);
-                return true;
+                return written;
             }).ContinueWithOnMainThread(task =>
             {
                 if (task.IsCanceled || task.IsFaulted)
                 {
                     Debug.LogWarning("[Leaderboard] Progress sync deferred: " +
                                      task.Exception?.GetBaseException().Message);
+                    return;
+                }
+
+                if (task.Result < completedLevel)
+                {
+                    // Rules accept at most MaxLevelStepPerWrite per write; keep
+                    // climbing until the queued level is reached.
+                    FlushPending(difficulty);
                     return;
                 }
 
