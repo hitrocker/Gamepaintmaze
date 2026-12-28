@@ -31,6 +31,10 @@ namespace PaintMaze.Services
         private bool _loadsDeferred;
         private string _pendingUserId;
         private readonly HashSet<string> _uploadedThisSession = new(StringComparer.Ordinal);
+        // The pre-ledger "coins" value read from users/{uid}. It is written back
+        // unchanged (never the live balance) so it can only ever seed the opening
+        // event and can't double-count earnings already in the ledger.
+        private readonly Dictionary<string, int> _legacyDocCoins = new(StringComparer.Ordinal);
 
         public bool IsReady => _db != null && _auth?.CurrentUser != null;
         public bool IsSuspended { get; private set; }
@@ -125,6 +129,7 @@ namespace PaintMaze.Services
         {
             SaveService.SetProgressOwner(uid);
             EconomySnapshot remote = FromDocument(doc);
+            _legacyDocCoins[uid] = remote?.Coins ?? 0;
 
             CoinLedger ledger = SaveService.LoadLedger(uid);
             ledger.ApplyRemote(events.Documents.Select(FromEventDocument));
@@ -187,13 +192,16 @@ namespace PaintMaze.Services
             }
 
             UploadPendingEvents(uid, includeOpening: false);
+            // Until the user document has been read, its legacy coins value is
+            // unknown; the load that follows sign-in pushes the document.
+            if (!_legacyDocCoins.TryGetValue(uid, out int legacyCoins)) return;
             EconomySnapshot economy = SaveService.CaptureEconomyForOwner(uid);
             string hintDayId = SaveService.NormalizeDayId(economy.DailyHintDayId);
             if (string.IsNullOrEmpty(hintDayId))
                 hintDayId = DailyPuzzleService.DayId(DateTime.UtcNow);
             var data = new Dictionary<string, object>
             {
-                ["coins"] = economy.Coins,
+                ["coins"] = legacyCoins,
                 ["ownedSkinIds"] = economy.OwnedSkinIds.ToList(),
                 ["equippedSkinId"] = economy.EquippedSkinId ?? SaveService.DefaultSkinId,
                 ["dailyHintDayId"] = hintDayId,

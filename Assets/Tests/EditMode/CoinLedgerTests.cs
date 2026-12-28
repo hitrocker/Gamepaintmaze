@@ -83,7 +83,8 @@ namespace PaintMaze.Tests
             CoinLedgerEvent[] batch =
             {
                 Remote(CoinLedger.OpeningId, 0, 1_000, CoinLedger.KindOpening),
-                Remote("e1", 10, 100_000_000),
+                // Both inside the re-query window of the newest event.
+                Remote("e1", 10, 199_900_000),
                 Remote("e2", 20, 200_000_000)
             };
             ledger.ApplyRemote(batch);
