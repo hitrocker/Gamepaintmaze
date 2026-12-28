@@ -32,6 +32,54 @@ service cloud.firestore {
           ['highestLevel', 'displayName', 'reachedAt', 'updatedAt']);
     }
 
+    function validDayId(dayId) {
+      return dayId is string
+        && dayId.matches('^[0-9]{8}$');
+    }
+
+    function validDailyScoreShape() {
+      return request.resource.data.keys().hasAll(
+          ['dayId', 'userId', 'elapsedMs', 'moveCount', 'displayName',
+           'submittedAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(
+          ['dayId', 'userId', 'elapsedMs', 'moveCount', 'displayName',
+           'submittedAt', 'updatedAt']);
+    }
+
+    function validDailyScore() {
+      return validDayId(request.resource.data.dayId)
+        && request.resource.data.elapsedMs is int
+        && request.resource.data.elapsedMs >= 1
+        && request.resource.data.elapsedMs <= 86400000
+        && request.resource.data.moveCount is int
+        && request.resource.data.moveCount >= 1
+        && request.resource.data.moveCount <= 100000
+        && validName(request.resource.data.displayName);
+    }
+
+    function validEconomyShape() {
+      return request.resource.data.keys().hasAll(
+          ['coins', 'ownedSkinIds', 'equippedSkinId', 'dailyHintDayId',
+           'dailyHintsUsed', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(
+          ['coins', 'ownedSkinIds', 'equippedSkinId', 'dailyHintDayId',
+           'dailyHintsUsed', 'updatedAt']);
+    }
+
+    function validEconomy() {
+      return request.resource.data.coins is int
+        && request.resource.data.coins >= 0
+        && request.resource.data.coins <= 100000000
+        && request.resource.data.ownedSkinIds is list
+        && request.resource.data.ownedSkinIds.size() <= 64
+        && request.resource.data.equippedSkinId is string
+        && request.resource.data.equippedSkinId.size() <= 64
+        && validDayId(request.resource.data.dailyHintDayId)
+        && request.resource.data.dailyHintsUsed is int
+        && request.resource.data.dailyHintsUsed >= 0
+        && request.resource.data.dailyHintsUsed <= 3;
+    }
+
     match /leaderboards/{boardId}/entries/{userId} {
       allow read: if signedIn() && playableBoard(boardId);
 
@@ -67,6 +115,52 @@ service cloud.firestore {
         );
 
       allow delete: if owns(userId) && playableBoard(boardId);
+    }
+
+    match /dailyScores/{scoreId} {
+      allow read: if signedIn();
+
+      allow create: if owns(request.resource.data.userId)
+        && scoreId == request.resource.data.dayId + '_' + request.auth.uid
+        && validDailyScoreShape()
+        && validDailyScore()
+        && request.resource.data.submittedAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if owns(resource.data.userId)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.dayId == resource.data.dayId
+        && scoreId == request.resource.data.dayId + '_' + request.auth.uid
+        && validDailyScoreShape()
+        && validDailyScore()
+        && request.resource.data.submittedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          request.resource.data.elapsedMs < resource.data.elapsedMs
+          ||
+          (
+            request.resource.data.elapsedMs == resource.data.elapsedMs
+            && request.resource.data.moveCount < resource.data.moveCount
+          )
+        );
+
+      allow delete: if owns(resource.data.userId);
+    }
+
+    match /users/{userId} {
+      allow read: if owns(userId);
+
+      allow create: if owns(userId)
+        && validEconomyShape()
+        && validEconomy()
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if owns(userId)
+        && validEconomyShape()
+        && validEconomy()
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if owns(userId);
     }
   }
 }

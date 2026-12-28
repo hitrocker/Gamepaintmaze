@@ -72,3 +72,9 @@ __pycache__/
 
  
 credentials.env
+
+# Unity build temp output
+/.utmp/
+
+# Logs
+*.log

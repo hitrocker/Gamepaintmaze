@@ -1,6 +1,6 @@
 # Paint Maze Privacy Policy
 
-**Effective date:** July 14, 2026  
+**Effective date:** July 24, 2026
 **Publisher:** `hitrocker`  
 **Privacy contact:** `hitrocker27@gmail.com`
 
@@ -24,6 +24,7 @@ Passwords are handled by Firebase Authentication. Paint Maze does not store read
 ### Game and leaderboard data
 
 - Highest completed level for each difficulty.
+- Best daily-puzzle completion time and move count for each UTC day played.
 - Public display name.
 - Timestamps for when leaderboard progress was reached or updated.
 
@@ -31,7 +32,7 @@ Leaderboard display names and progress are visible to authenticated Paint Maze p
 
 ### Device-local data
 
-The app stores the selected difficulty, per-account progress cache, theme, sound, haptics, camera shake, and paint-splash preferences on the device. Generated-level cache files may also be stored locally. This data normally remains until it is reset, deleted through the applicable account flow, or the app is uninstalled.
+The app stores the selected difficulty, per-account progress cache, theme, sound, haptics, and paint-splash preferences on the device. Generated-level cache files may also be stored locally. This data normally remains until it is reset, deleted through the applicable account flow, or the app is uninstalled.
 
 ### Analytics and service data
 
@@ -43,7 +44,7 @@ We process data to:
 
 - create and authenticate guest or registered accounts;
 - restore and merge game progress;
-- operate global progress leaderboards;
+- operate global progress and daily-puzzle leaderboards;
 - keep the app secure, reliable, and functional;
 - remember device preferences; and
 - comply with legal obligations.
@@ -69,7 +70,7 @@ We do not sell personal data. Data is shared with service providers only as need
 
 - Firebase Authentication account data is retained while the account exists.
 - Leaderboard records are retained while the account exists unless removed earlier.
-- Account deletion removes the current user's four leaderboard records and then deletes the Firebase Authentication account.
+- Account deletion removes the current user's progress and daily-puzzle leaderboard records and then deletes the Firebase Authentication account.
 - Device-local preferences remain after account deletion because they are device settings rather than account data. The deleted user's local progress is removed.
 - Service providers may retain limited logs or backups under their own documented retention schedules and legal obligations.
 

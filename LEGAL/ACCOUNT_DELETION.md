@@ -15,7 +15,7 @@
    - guest accounts require no provider reauthentication.
 6. Tap **Delete Forever**.
 
-The app first pauses synchronization, then removes the account owner's records from all four leaderboards, deletes the Firebase Authentication account, clears that user's local progress, and creates a new guest session.
+The app first pauses synchronization, then removes the account owner's records from the four progress leaderboards, all daily-puzzle leaderboards, and the account economy document, deletes the Firebase Authentication account, clears that user's local progress, and creates a new guest session.
 
 ## Data deleted
 
@@ -23,11 +23,13 @@ The app first pauses synchronization, then removes the account owner's records f
 - Email association held by Firebase Authentication, where applicable.
 - Public display name associated with the Firebase account.
 - Highest completed level and timestamps on the Easy, Medium, Hard, and Extra Hard leaderboards.
+- Daily-puzzle completion times, move counts, display names, and score timestamps.
+- Cosmetic economy data for the account (coins, owned skins, equipped skin).
 - Deleted account's progress cache on the current device.
 
 ## Data retained
 
-Device-wide settings—including theme, sound, haptics, camera shake, and paint-splash preferences—are retained. Firebase or Google may retain limited security logs, backups, or legally required records under their published retention terms.
+Device-wide settings—including theme, sound, haptics, and paint-splash preferences—are retained. Firebase or Google may retain limited security logs, backups, or legally required records under their published retention terms.
 
 ## Delete without access to the app
 

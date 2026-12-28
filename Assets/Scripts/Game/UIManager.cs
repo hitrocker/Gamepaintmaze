@@ -60,13 +60,7 @@ namespace PaintMaze.Game
             var go = new GameObject("GameSafeArea", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var rt = (RectTransform)go.transform;
-            Rect safe = Screen.safeArea;
-            float screenWidth = Mathf.Max(1f, Screen.width);
-            float screenHeight = Mathf.Max(1f, Screen.height);
-            rt.anchorMin = new Vector2(safe.xMin / screenWidth, safe.yMin / screenHeight);
-            rt.anchorMax = new Vector2(safe.xMax / screenWidth, safe.yMax / screenHeight);
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
+            go.AddComponent<SafeAreaFitter>().Apply();
             return rt;
         }
 

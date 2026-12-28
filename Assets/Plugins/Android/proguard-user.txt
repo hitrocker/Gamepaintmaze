@@ -1,0 +1,13 @@
+# Classes that R8 cannot see being used because C#/C++ reaches them through JNI.
+
+# Our Google Sign-In bridge, called from C# by name.
+-keep class com.hitrocker.paintmaze.auth.** { *; }
+
+# Firebase Unity SDK (native code looks classes and methods up by name).
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.gms.tasks.** { *; }
+
+# Credential Manager loads its Play services provider by reflection.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }

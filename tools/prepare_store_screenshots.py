@@ -6,9 +6,9 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1] / "StoreAssets" / "Screenshots"
 EXPECTED = {
-    "Phone": (1080, 1920),
-    "7InchTablet": (1080, 1920),
-    "10InchTablet": (1440, 2560),
+    "Phone": (1440, 2560),
+    "7InchTablet": (1440, 2560),
+    "10InchTablet": (2160, 3840),
 }
 MAX_BYTES = 8 * 1024 * 1024
 

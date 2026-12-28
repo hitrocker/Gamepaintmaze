@@ -42,7 +42,7 @@ Do not select address, phone number, race/ethnicity, political or religious beli
 
 ### Other user-generated content / gameplay progress
 
-- **Collected:** Yes. Public display name, highest completed level per difficulty, and update/reached timestamps are stored in Cloud Firestore.
+- **Collected:** Yes. Public display name, highest completed level per difficulty, daily-puzzle best time and move count, UTC puzzle day, and score/update timestamps are stored in Cloud Firestore.
 - **Shared:** Treat the leaderboard display as user-visible disclosure. Verify the exact Play Console exemption language during submission; if uncertain, disclose sharing conservatively.
 - **Purpose:** App functionality.
 - **Required or optional:** Progress upload occurs automatically under the current architecture.
@@ -90,8 +90,9 @@ Firebase or Google may derive coarse location from IP for security/service opera
 ## Security practices
 
 - Data is encrypted in transit.
-- Firestore rules limit leaderboard writes and deletion to the authenticated owner and allowed board IDs.
-- Leaderboard level updates are monotonic.
+- Firestore rules limit leaderboard writes and deletion to the authenticated owner and validated board or daily-score documents.
+- Progress updates are monotonic; daily scores can only improve by time, then moves.
+- Daily scores are submitted directly by the client and range-checked by Firestore rules; they are not independently replay-validated, so a modified client could forge an in-range result.
 - Account deletion requires recent provider verification for email and Google accounts.
 - Guest accounts can also be deleted.
 

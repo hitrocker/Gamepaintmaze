@@ -156,11 +156,7 @@ namespace PaintMaze.EditorTools
             try
             {
                 EditorUserBuildSettings.buildAppBundle = true;
-                PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
-                PlayerSettings.allowedAutorotateToPortrait = true;
-                PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
-                PlayerSettings.allowedAutorotateToLandscapeLeft = false;
-                PlayerSettings.allowedAutorotateToLandscapeRight = false;
+                ApplyAndroidOrientation();
                 PlayerSettings.SetScriptingBackend(
                     NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
                 PlayerSettings.Android.targetArchitectures =
@@ -226,12 +222,7 @@ namespace PaintMaze.EditorTools
                 "Custom/BallSkin", "Custom/BallSkinSports");
             AndroidBranding.ApplyAppIcon();
 
-            // Portrait-only puzzle game.
-            PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
-            PlayerSettings.allowedAutorotateToPortrait = true;
-            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
-            PlayerSettings.allowedAutorotateToLandscapeLeft = false;
-            PlayerSettings.allowedAutorotateToLandscapeRight = false;
+            ApplyAndroidOrientation();
 
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures =
@@ -254,6 +245,17 @@ namespace PaintMaze.EditorTools
             if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
                 throw new BuildFailedException(
                     "Android player build failed: " + report.summary.result);
+        }
+
+        // The manifest must not restrict orientation (Play large-screen guidance).
+        // ScreenLayout.ApplyOrientation keeps phones portrait at runtime.
+        private static void ApplyAndroidOrientation()
+        {
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToPortrait = true;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = true;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
         }
 
         private static void BuildIosPlayer(string outputPath, BuildOptions buildOptions)

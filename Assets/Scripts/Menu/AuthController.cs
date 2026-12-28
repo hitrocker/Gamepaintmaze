@@ -132,13 +132,7 @@ namespace PaintMaze.Menu
             var go = new GameObject("SafeArea", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var rt = (RectTransform)go.transform;
-            Rect safe = Screen.safeArea;
-            float width = Mathf.Max(1f, Screen.width);
-            float height = Mathf.Max(1f, Screen.height);
-            rt.anchorMin = new Vector2(safe.xMin / width, safe.yMin / height);
-            rt.anchorMax = new Vector2(safe.xMax / width, safe.yMax / height);
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
+            go.AddComponent<SafeAreaFitter>().Apply();
             return rt;
         }
 

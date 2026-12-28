@@ -36,6 +36,7 @@ namespace PaintMaze.Game
         private static readonly ProfilerMarker FrameCameraMarker = new("PaintMaze.FrameCamera");
 
         private Canvas _canvas;
+        private Vector2Int _screenSize;
         private RectTransform _canvasRt;
         private Camera _cam;
         private Light _sun;
@@ -93,7 +94,7 @@ namespace PaintMaze.Game
 
         private void Awake()
         {
-            Screen.orientation = ScreenOrientation.Portrait;
+            ScreenLayout.ApplyOrientation();
             _qualityTier = DeviceQualityProfile.ResolveCurrent();
             DeviceQualityProfile.Apply(_qualityTier);
 
@@ -402,7 +403,8 @@ namespace PaintMaze.Game
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080, 1920);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight =
+                ScreenLayout.CanvasMatch(Screen.width, Screen.height);
             _canvasRt = (RectTransform)_canvas.transform;
         }
 
@@ -981,6 +983,26 @@ namespace PaintMaze.Game
             if (displayed == _displayedDailyMillisecond) return;
             _displayedDailyMillisecond = displayed;
             _hud.SetDailyElapsed(elapsed);
+        }
+
+        // Unity requests portrait again during startup, so apply ours once more.
+        private IEnumerator Start()
+        {
+            yield return new WaitForSecondsRealtime(1f);
+            ScreenLayout.ApplyOrientation();
+        }
+
+        // Runs after SafeAreaFitter so the board is framed against the new header.
+        private void LateUpdate()
+        {
+            var size = new Vector2Int(Screen.width, Screen.height);
+            if (size == _screenSize) return;
+            _screenSize = size;
+            ScreenLayout.ApplyOrientation();
+            _canvas.GetComponent<CanvasScaler>().matchWidthOrHeight =
+                ScreenLayout.CanvasMatch(size.x, size.y);
+            if (_board.RenderedCols > 0)
+                FrameCamera();
         }
 
         private void HandleSystemBack()

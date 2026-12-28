@@ -5,7 +5,14 @@ const {
   assertFails,
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
-const { deleteDoc, doc, setDoc } = require("firebase/firestore");
+const {
+  deleteDoc,
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} = require("firebase/firestore");
 
 describe("Paint Maze Firestore owner deletion", () => {
   let testEnv;
@@ -41,6 +48,22 @@ describe("Paint Maze Firestore owner deletion", () => {
     });
   }
 
+  async function seedDaily(uid = "owner-user", dayId = "20260724") {
+    const documentPath = `dailyScores/${dayId}_${uid}`;
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), documentPath), {
+        dayId,
+        userId: uid,
+        elapsedMs: 6000,
+        moveCount: 24,
+        displayName: "Maze Player",
+        submittedAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+    return documentPath;
+  }
+
   it("allows an authenticated owner to delete an allowed board entry", async () => {
     const entry = "leaderboards/easy/entries/owner-user";
     await seed(entry);
@@ -67,5 +90,173 @@ describe("Paint Maze Firestore owner deletion", () => {
     await seed(entry);
     const db = testEnv.authenticatedContext("owner-user").firestore();
     await assertFails(deleteDoc(doc(db, entry)));
+  });
+
+  it("allows authenticated daily-score reads and rejects guest reads", async () => {
+    const entry = await seedDaily();
+    const signedIn = testEnv.authenticatedContext("reader").firestore();
+    const guest = testEnv.unauthenticatedContext().firestore();
+
+    await assertSucceeds(getDoc(doc(signedIn, entry)));
+    await assertFails(getDoc(doc(guest, entry)));
+  });
+
+  it("allows an owner to create a valid daily score", async () => {
+    const db = testEnv.authenticatedContext("owner-user").firestore();
+    const entry = doc(db, "dailyScores/20260724_owner-user");
+
+    await assertSucceeds(setDoc(entry, {
+      dayId: "20260724",
+      userId: "owner-user",
+      elapsedMs: 5432,
+      moveCount: 22,
+      displayName: "Maze Player",
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("rejects another user's or malformed daily score", async () => {
+    const db = testEnv.authenticatedContext("different-user").firestore();
+    const otherEntry = doc(db, "dailyScores/20260724_owner-user");
+    await assertFails(setDoc(otherEntry, {
+      dayId: "20260724",
+      userId: "owner-user",
+      elapsedMs: 5432,
+      moveCount: 22,
+      displayName: "Maze Player",
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+
+    const ownEntry = doc(db, "dailyScores/20260724_different-user");
+    await assertFails(setDoc(ownEntry, {
+      dayId: "20260724",
+      userId: "different-user",
+      elapsedMs: 0,
+      moveCount: 22,
+      displayName: "Maze Player",
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("allows only time-first improvements to a daily score", async () => {
+    const entry = await seedDaily();
+    const db = testEnv.authenticatedContext("owner-user").firestore();
+    const reference = doc(db, entry);
+
+    await assertFails(updateDoc(reference, {
+      elapsedMs: 7000,
+      moveCount: 10,
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(reference, {
+      elapsedMs: 5000,
+      moveCount: 30,
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(reference, {
+      elapsedMs: 5000,
+      moveCount: 29,
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("allows only the daily-score owner to delete it", async () => {
+    const entry = await seedDaily();
+    const other = testEnv.authenticatedContext("different-user").firestore();
+    const owner = testEnv.authenticatedContext("owner-user").firestore();
+
+    await assertFails(deleteDoc(doc(other, entry)));
+    await assertSucceeds(deleteDoc(doc(owner, entry)));
+  });
+
+  it("allows an owner to create and update a valid economy document", async () => {
+    const db = testEnv.authenticatedContext("owner-user").firestore();
+    const entry = doc(db, "users/owner-user");
+
+    await assertSucceeds(setDoc(entry, {
+      coins: 120,
+      ownedSkinIds: ["classic"],
+      equippedSkinId: "classic",
+      dailyHintDayId: "20260725",
+      dailyHintsUsed: 0,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(entry, {
+      coins: 170,
+      ownedSkinIds: ["classic", "gold"],
+      equippedSkinId: "gold",
+      dailyHintDayId: "20260725",
+      dailyHintsUsed: 3,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("denies reading or writing another user's economy document", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "users/owner-user"), {
+        coins: 10,
+        ownedSkinIds: ["classic"],
+        equippedSkinId: "classic",
+        dailyHintDayId: "20260725",
+        dailyHintsUsed: 0,
+        updatedAt: new Date(),
+      });
+    });
+
+    const other = testEnv.authenticatedContext("different-user").firestore();
+    await assertFails(getDoc(doc(other, "users/owner-user")));
+    await assertFails(setDoc(doc(other, "users/owner-user"), {
+      coins: 999,
+      ownedSkinIds: ["classic"],
+      equippedSkinId: "classic",
+      dailyHintDayId: "20260725",
+      dailyHintsUsed: 0,
+      updatedAt: serverTimestamp(),
+    }));
+  });
+
+  it("rejects malformed economy documents", async () => {
+    const db = testEnv.authenticatedContext("owner-user").firestore();
+    const entry = doc(db, "users/owner-user");
+
+    await assertFails(setDoc(entry, {
+      coins: -1,
+      ownedSkinIds: ["classic"],
+      equippedSkinId: "classic",
+      dailyHintDayId: "20260725",
+      dailyHintsUsed: 0,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(entry, {
+      coins: 10,
+      ownedSkinIds: ["classic"],
+      equippedSkinId: "classic",
+      dailyHintDayId: "20260725",
+      dailyHintsUsed: 0,
+      extra: true,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(entry, {
+      coins: 10,
+      ownedSkinIds: ["classic"],
+      equippedSkinId: "classic",
+      dailyHintDayId: "2026-07-25",
+      dailyHintsUsed: 0,
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(entry, {
+      coins: 10,
+      ownedSkinIds: ["classic"],
+      equippedSkinId: "classic",
+      dailyHintDayId: "20260725",
+      dailyHintsUsed: 4,
+      updatedAt: serverTimestamp(),
+    }));
   });
 });
