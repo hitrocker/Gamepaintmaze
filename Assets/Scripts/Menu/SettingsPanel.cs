@@ -20,6 +20,7 @@ namespace PaintMaze.Menu
 
         private CanvasGroup _canvasGroup;
         private RectTransform _card;
+        private readonly System.Collections.Generic.List<Action> _switchRefreshers = new();
         private Action _closed;
         private Coroutine _transition;
         private PrivacyPolicyPanel _privacy;
@@ -43,6 +44,7 @@ namespace PaintMaze.Menu
             _card = card.rectTransform;
             UiKit.Anchor(_card, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(1040f, 1500f), Vector2.zero);
+            _switchRefreshers.Clear();
 
             var handle = UiKit.Image(_card, "DragHandle", Theme.InkSoft,
                 SpriteFactory.RoundedRect(40, 12));
@@ -96,11 +98,14 @@ namespace PaintMaze.Menu
             BuildSwitch(_card, "PAINT SPLASHES", "Paint droplets while rolling", 870f,
                 () => SaveService.PaintSplashesEnabled,
                 value => SaveService.PaintSplashesEnabled = value);
+            BuildSwitch(_card, "DAILY REMINDER", "6 PM nudge for the daily puzzle", 1070f,
+                () => DailyReminderService.Active,
+                value => DailyReminderService.Instance?.SetEnabled(value));
 
             var privacy = UiKit.Button(_card, "PrivacyPolicy", new Color(0f, 0f, 0f, 0f),
                 null, out var privacyImage);
             UiKit.Anchor(privacyImage.rectTransform, new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(760f, 64f), new Vector2(0f, -1065f));
+                new Vector2(0.5f, 1f), new Vector2(760f, 64f), new Vector2(0f, -1265f));
             var privacyLabel = UiKit.Text(privacyImage.rectTransform, "Label",
                 "PRIVACY POLICY & DATA", 25, Theme.Gold,
                 TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -111,7 +116,7 @@ namespace PaintMaze.Menu
             var accountData = UiKit.Button(_card, "AccountAndData",
                 new Color(0f, 0f, 0f, 0f), null, out var accountDataImage);
             UiKit.Anchor(accountDataImage.rectTransform, new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(760f, 64f), new Vector2(0f, -1160f));
+                new Vector2(0.5f, 1f), new Vector2(760f, 64f), new Vector2(0f, -1360f));
             var accountDataLabel = UiKit.Text(accountDataImage.rectTransform, "Label",
                 "ACCOUNT & DATA", 25, Theme.InkSoft,
                 TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -138,6 +143,8 @@ namespace PaintMaze.Menu
         public void Show()
         {
             RefreshAccount();
+            // Async changes (e.g. a declined permission prompt) show on reopen.
+            foreach (Action refresh in _switchRefreshers) refresh();
             gameObject.SetActive(true);
             if (_transition != null) StopCoroutine(_transition);
             _transition = StartCoroutine(Animate(true));
@@ -251,6 +258,7 @@ namespace PaintMaze.Menu
             }
 
             Refresh(get());
+            _switchRefreshers.Add(() => Refresh(get()));
             button.onClick.AddListener(() =>
             {
                 bool value = !get();

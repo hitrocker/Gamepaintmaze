@@ -69,6 +69,8 @@ namespace PaintMaze.Game
         private AccountDeletionService _accountDeletionService;
         private EconomySyncService _economySyncService;
         private ReviewPromptService _reviewPrompt;
+        private DailyReminderService _dailyReminder;
+        private ReminderPromptDialog _reminderPrompt;
         private CosmeticService _cosmeticService;
         private HintService _hintService;
         private HintPurchaseDialog _hintPurchaseDialog;
@@ -143,6 +145,8 @@ namespace PaintMaze.Game
                                       ScreenshotPlayerMode.HasCommandLineArgument(
                                           launchArgs, "-demoVideoOutput"));
             _dailyPuzzleService = new DailyPuzzleService();
+            _dailyReminder = gameObject.AddComponent<DailyReminderService>();
+            _dailyReminder.Init(_dailyPuzzleService);
             _dailyLeaderboardService =
                 gameObject.AddComponent<DailyLeaderboardService>();
             _dailyLeaderboardService.Init(firebase, _authService);
@@ -496,6 +500,22 @@ namespace PaintMaze.Game
             _complete.Next += OnNext;
             _complete.Home += ShowHome;
             _complete.Replay += ReplayDaily;
+
+            var reminderObject = new GameObject(
+                "ReminderPromptDialog",
+                typeof(RectTransform));
+            _reminderPrompt = reminderObject.AddComponent<ReminderPromptDialog>();
+            _reminderPrompt.Build((RectTransform)_completeRoot.transform);
+        }
+
+        private IEnumerator OfferDailyReminderSoon()
+        {
+            // Let the daily result land before asking.
+            yield return new WaitForSecondsRealtime(1.2f);
+            if (_dailyReminder == null || _reminderPrompt == null) yield break;
+            if (_completeRoot == null || !_completeRoot.activeSelf) yield break;
+            if (_dailyReminder.ShouldShowPrompt())
+                _reminderPrompt.Show(_dailyReminder.AnswerPrompt);
         }
 
         private void BuildAuth()
@@ -853,6 +873,9 @@ namespace PaintMaze.Game
                     _economySyncService?.PushLocal();
                 _completeRoot.SetActive(true);
                 _complete.ShowDaily(completion, dailyCoins);
+                _dailyReminder?.Reschedule();
+                if (_dailyReminder != null && _dailyReminder.ShouldShowPrompt())
+                    StartCoroutine(OfferDailyReminderSoon());
                 _dailyLeaderboardService?.LoadForCompletion(
                     completion,
                     result =>

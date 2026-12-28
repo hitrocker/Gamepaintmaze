@@ -2,7 +2,8 @@
     "name": "PaintMaze",
     "rootNamespace": "PaintMaze",
     "references": [
-        "Firebase.Functions"
+        "Firebase.Functions",
+        "Unity.Notifications.Android"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
