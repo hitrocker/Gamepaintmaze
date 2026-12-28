@@ -44,6 +44,7 @@ namespace PaintMaze.Game
         public Level Level => _level;
         public bool IsComplete => _state?.IsComplete ?? false;
         public int MoveCount => _state?.MoveCount ?? 0;
+        public int ProgressPercent => _state?.ProgressPercent ?? 0;
         public bool HintGuidanceActive => _hintGuidance.Active;
         public float LongDistanceThreshold
         {

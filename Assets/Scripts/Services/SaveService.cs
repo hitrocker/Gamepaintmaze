@@ -478,6 +478,7 @@ namespace PaintMaze.Services
         public static int AddCoins(int amount, string kind = CoinLedger.KindCampaign)
         {
             if (amount <= 0) return Coins;
+            AnalyticsService.CoinsEarned(amount, kind);
             if (string.IsNullOrEmpty(_progressOwner))
             {
                 long next = (long)Coins + amount;
@@ -501,6 +502,7 @@ namespace PaintMaze.Services
                 int balance = Coins;
                 if (balance < amount) return false;
                 Coins = balance - amount;
+                AnalyticsService.CoinsSpent(amount, kind);
                 return true;
             }
 
@@ -508,6 +510,7 @@ namespace PaintMaze.Services
             if (ledger.Balance < amount) return false;
             ledger.Record(-amount, kind);
             SaveLedger(_progressOwner, ledger);
+            AnalyticsService.CoinsSpent(amount, kind);
             return true;
         }
 

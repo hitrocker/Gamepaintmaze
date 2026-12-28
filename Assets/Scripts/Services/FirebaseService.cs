@@ -66,6 +66,7 @@ namespace PaintMaze.Services
                     Firestore = FirebaseFirestore.DefaultInstance;
                     Functions = FirebaseFunctions.DefaultInstance;
                     IsReady = true;
+                    AnalyticsService.OnFirebaseReady();
                     Debug.Log("[Firebase] Initialized successfully.");
                     Ready?.Invoke();
                 }

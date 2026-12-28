@@ -81,6 +81,7 @@ namespace PaintMaze.Game
         private Difficulty _currentDifficulty;
         private int _currentIndex;
         private bool _isDailyLevel;
+        private float _levelStartedAt;
         private DailyPuzzleStatus _activeDailyPuzzle;
         private string _dailySessionOwner;
         private float _dailyElapsedSeconds;
@@ -815,11 +816,24 @@ namespace PaintMaze.Game
             if (!daily)
                 StartAheadPrefetch(level.Difficulty, level.Index, deferOneFrame: true);
             _screenReveal?.Reveal();
+            _levelStartedAt = Time.realtimeSinceStartup;
+            AnalyticsService.LevelStart(_currentDifficulty, _currentIndex, daily);
         }
+
+        private double LevelSeconds =>
+            _isDailyLevel
+                ? CurrentDailyElapsed
+                : Time.realtimeSinceStartup - _levelStartedAt;
 
         private void OnLevelComplete()
         {
             ClearCurrentLevelSession();
+            AnalyticsService.LevelEnd(
+                _currentDifficulty,
+                _currentIndex,
+                _isDailyLevel,
+                _game.MoveCount,
+                LevelSeconds);
             if (_isDailyLevel && _dailyPuzzleService != null)
             {
                 PauseDailyTimer(true);
@@ -882,6 +896,15 @@ namespace PaintMaze.Game
         {
             _hintPurchaseDialog?.Hide();
             bool reveal = _board != null && _board.gameObject.activeSelf;
+            if (_gameRoot != null && _gameRoot.activeInHierarchy &&
+                _game?.Level != null && !_game.IsComplete)
+                AnalyticsService.LevelQuit(
+                    _currentDifficulty,
+                    _currentIndex,
+                    _isDailyLevel,
+                    _game.MoveCount,
+                    LevelSeconds,
+                    _game.ProgressPercent);
             if (_gameRoot != null && _gameRoot.activeInHierarchy)
                 PersistActiveLevelSession();
             PauseDailyTimer(false);
@@ -1041,7 +1064,11 @@ namespace PaintMaze.Game
             {
                 if (_game.TryShowHint() &&
                     _hintService.TryConsumeFreeHint())
+                {
+                    AnalyticsService.HintUsed(
+                        false, _currentDifficulty, _currentIndex, _isDailyLevel);
                     RefreshHintHud();
+                }
                 return;
             }
 
@@ -1079,6 +1106,8 @@ namespace PaintMaze.Game
                 _hud?.ShowHintMessage("Your coin balance changed. Try again.");
                 return;
             }
+            AnalyticsService.HintUsed(
+                true, _currentDifficulty, _currentIndex, _isDailyLevel);
             RefreshHintHud();
         }
 
@@ -1095,6 +1124,13 @@ namespace PaintMaze.Game
 
         private void OnLevelRestarted()
         {
+            AnalyticsService.LevelRestart(
+                _currentDifficulty,
+                _currentIndex,
+                _isDailyLevel,
+                _game.MoveCount,
+                LevelSeconds);
+            _levelStartedAt = Time.realtimeSinceStartup;
             ClearCurrentLevelSession();
             if (!_isDailyLevel || _activeDailyPuzzle == null) return;
             PauseDailyTimer(false);
